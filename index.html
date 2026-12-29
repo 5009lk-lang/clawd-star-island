@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>小 Clawd 的星星岛</title>
+<meta name="claude:search" content="一个 3D 第一人称探索小游戏。玩家扮演橙色方块小螃蟹 Clawd，在一座低多边形风格的小岛上用摇杆移动、拖动转视角、跳跃和二段跳，踩蘑菇弹上浮空岛，收集 15 颗星星。有昼夜变化、森林、雪山、湖水和会说话的小伙伴，可切换第三人称。3D exploration game, low-poly island, first person, virtual joystick.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* 布局：全屏 3D 画布，四角悬浮半透明控件，开场一张居中卡片 */
+  --clawd:#d97757;
+  --clawd-deep:#b85a3c;
+  --ink:#2b2140;
+  --paper:#fff8ec;
+  --glass:rgba(43,33,64,.42);
+  --star:#ffd54a;
+  --font-display:"ZCOOL KuaiLe","PingFang SC","Microsoft YaHei",sans-serif;
+  --font-body:system-ui,-apple-system,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  color-scheme:light;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;background:#8fd0f5;color:var(--paper);font-family:var(--font-body);
+  -webkit-user-select:none;user-select:none;touch-action:none;overscroll-behavior:none}
+#game{position:fixed;inset:0;width:100%;height:100%;display:block}
+#touch{position:fixed;inset:0;touch-action:none}
+.hud{position:fixed;pointer-events:none;z-index:5}
+.pill{background:var(--glass);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1.5px solid rgba(255,255,255,.28);
+  border-radius:999px;padding:8px 16px;font-family:var(--font-display);font-size:20px;line-height:1;display:flex;align-items:center;gap:8px}
+#count{top:14px;left:16px;transition:transform .25s cubic-bezier(.3,1.8,.5,1)}
+#count.pop{transform:scale(1.25)}
+#count svg{width:22px;height:22px}
+#count b{font-weight:400;font-variant-numeric:tabular-nums}
+#compass{top:14px;left:50%;transform:translateX(-50%);font-size:15px;padding:7px 14px}
+#arrow{display:inline-block;width:18px;height:18px;transition:transform .08s linear}
+#arrow svg{width:100%;height:100%;display:block}
+#btns{top:14px;right:16px;display:flex;gap:8px;pointer-events:auto}
+.btn{pointer-events:auto;cursor:pointer;border:1.5px solid rgba(255,255,255,.28);background:var(--glass);color:var(--paper);
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);font-family:var(--font-display);font-size:15px;
+  border-radius:999px;padding:9px 14px;line-height:1}
+.btn:focus-visible,#go:focus-visible{outline:3px solid var(--star);outline-offset:2px}
+.btn:active{transform:scale(.94)}
+#jump{position:fixed;right:26px;bottom:34px;width:92px;height:92px;border-radius:50%;z-index:6;display:none;
+  align-items:center;justify-content:center;font-family:var(--font-display);font-size:24px;color:var(--paper);
+  background:radial-gradient(circle at 35% 30%,#f0a084,var(--clawd) 55%,var(--clawd-deep));
+  border:3px solid rgba(255,255,255,.55);box-shadow:0 6px 0 rgba(0,0,0,.22);touch-action:none;cursor:pointer;opacity:.9}
+#jump.down{transform:translateY(4px);box-shadow:0 2px 0 rgba(0,0,0,.22)}
+body.touch #jump{display:flex}
+#stick{position:fixed;width:124px;height:124px;border-radius:50%;z-index:4;pointer-events:none;
+  background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.4);left:28px;bottom:30px;display:none}
+body.touch #stick{display:block}
+#knob{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;
+  background:rgba(255,255,255,.75);box-shadow:0 3px 8px rgba(0,0,0,.25)}
+#hint{bottom:18px;left:50%;transform:translateX(-50%);font-size:14px;font-family:var(--font-body);padding:9px 16px;
+  white-space:nowrap;transition:opacity 1s}
+body.touch #hint{display:none}
+#toast{top:22%;left:50%;transform:translateX(-50%);font-size:22px;padding:12px 22px;opacity:0;transition:opacity .4s;
+  text-align:center;max-width:calc(100% - 32px);border-radius:22px;line-height:1.3}
+#toast.show{opacity:1}
+#intro{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:16px;
+  background:linear-gradient(180deg,rgba(43,33,64,.15),rgba(43,33,64,.55))}
+#card{background:var(--paper);color:var(--ink);border-radius:28px;padding:26px 26px 22px;max-width:400px;width:100%;
+  box-shadow:0 12px 0 rgba(43,33,64,.25);text-align:left;max-height:100%;overflow:auto}
+#card h1{font-family:var(--font-display);font-weight:400;font-size:34px;margin:10px 0 6px;color:var(--clawd-deep);text-wrap:balance}
+#card p{margin:0 0 14px;font-size:15px;line-height:1.6}
+#card ul{margin:0 0 18px;padding:0;list-style:none;display:grid;gap:7px;font-size:14px;line-height:1.45}
+#card li{display:flex;gap:10px}
+#card li span:first-child{flex:none;min-width:74px;font-family:var(--font-display);color:var(--clawd-deep)}
+#go{font-family:var(--font-display);font-size:22px;color:var(--paper);background:var(--clawd);border:0;border-radius:999px;
+  padding:13px 30px;cursor:pointer;box-shadow:0 5px 0 var(--clawd-deep);width:100%}
+#go:active{transform:translateY(3px);box-shadow:0 2px 0 var(--clawd-deep)}
+#face{width:96px;height:66px;display:block}
+#card li.only-touch{display:none}
+body.touch #card li.only-touch{display:flex}
+body.touch #card li.only-mouse{display:none}
+@media (max-width:420px){.pill{font-size:17px;padding:7px 12px}#compass{font-size:13px;top:58px}.btn{font-size:14px;padding:8px 11px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="touch"></div>
+
+<div id="count" class="hud pill">
+  <svg viewBox="0 0 24 24"><path fill="#ffd54a" stroke="#fff" stroke-width="1" d="M12 1.8l3 6.6 7.2.8-5.4 4.9 1.5 7.1L12 17.6 5.7 21.2l1.5-7.1L1.8 9.2 9 8.4z"/></svg>
+  <b id="n">0</b><span>/ 15</span>
+</div>
+<div id="compass" class="hud pill"><span id="arrow"><svg viewBox="0 0 24 24"><path fill="#ffd54a" d="M12 2l7 18-7-4.5L5 20z"/></svg></span><span id="dist">最近的星星</span></div>
+<div id="btns" class="hud">
+  <button class="btn" id="viewBtn" type="button">看看自己</button>
+  <button class="btn" id="muteBtn" type="button">声音 开</button>
+</div>
+<div id="hint" class="hud pill">WASD 移动 · 鼠标转视角 · 空格跳（可二段跳）· Shift 加速 · V 换视角</div>
+<div id="toast" class="hud pill"></div>
+<div id="stick"><div id="knob"></div></div>
+<div id="jump" role="button" aria-label="跳">跳</div>
+
+<div id="intro">
+  <div id="card">
+    <svg id="face" viewBox="0 0 96 66" aria-hidden="true">
+      <rect x="0" y="22" width="12" height="12" fill="#d97757"/><rect x="84" y="22" width="12" height="12" fill="#d97757"/>
+      <rect x="10" y="6" width="76" height="42" fill="#d97757"/>
+      <rect x="28" y="16" width="7" height="15" fill="#2b2140"/><rect x="61" y="16" width="7" height="15" fill="#2b2140"/>
+      <rect x="16" y="48" width="8" height="16" fill="#d97757"/><rect x="32" y="48" width="8" height="16" fill="#d97757"/>
+      <rect x="56" y="48" width="8" height="16" fill="#d97757"/><rect x="72" y="48" width="8" height="16" fill="#d97757"/>
+    </svg>
+    <h1>小 Clawd 的星星岛</h1>
+    <p>你就是小 Clawd。昨晚有 15 颗星星掉在了岛上，去把它们都找回来吧。</p>
+    <ul>
+      <li class="only-touch"><span>左下摇杆</span><span>移动，推到底就是跑</span></li>
+      <li class="only-touch"><span>右边滑动</span><span>转动视角</span></li>
+      <li class="only-touch"><span>跳</span><span>空中再按一次是二段跳</span></li>
+      <li class="only-mouse"><span>WASD</span><span>移动，按住 Shift 加速</span></li>
+      <li class="only-mouse"><span>鼠标</span><span>转动视角（Esc 释放鼠标）</span></li>
+      <li class="only-mouse"><span>空格</span><span>跳，空中再按一次是二段跳</span></li>
+      <li><span>红蘑菇</span><span>踩上去会弹得很高，能上浮空岛</span></li>
+      <li><span>光柱</span><span>每颗星星都有一道光柱，远远就能看见</span></li>
+    </ul>
+    <button id="go" type="button">开始探险</button>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+'use strict';
+const T = THREE;
+const $ = id => document.getElementById(id);
+
+/* ---------- 小工具 ---------- */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+const rnd = mulberry32(20261229);
+const rr = (a, b) => a + (b - a) * rnd();
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const lerp = (a, b, t) => a + (b - a) * t;
+function smooth(e0, e1, x){ const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); }
+function hash2(ix, iz){ let n = (Math.imul(ix, 374761393) + Math.imul(iz, 668265263)) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); n ^= n >>> 16; return (n >>> 0) / 4294967296; }
+function vnoise(x, z){
+  const ix = Math.floor(x), iz = Math.floor(z); let fx = x - ix, fz = z - iz;
+  fx = fx * fx * (3 - 2 * fx); fz = fz * fz * (3 - 2 * fz);
+  const a = hash2(ix, iz), b = hash2(ix + 1, iz), c = hash2(ix, iz + 1), d = hash2(ix + 1, iz + 1);
+  return a + (b - a) * fx + (c - a) * fz + (a - b - c + d) * fx * fz;
+}
+function fbm(x, z, o){ let s = 0, a = .5, f = 1, n = 0; for (let i = 0; i < o; i++){ s += a * vnoise(x * f, z * f); n += a; a *= .5; f *= 2.03; } return s / n; }
+function flat(geo){ const g = geo.index ? geo.toNonIndexed() : geo; g.computeVertexNormals(); return g; }
+
+/* ---------- 地形 ---------- */
+const WATER = 0, BOUND = 138;
+const PEAK = { x: 58, z: -46 };
+function terrainH(x, z){
+  const d = Math.hypot(x, z);
+  let h = (fbm(x * .014 + 11.3, z * .014 + 7.7, 4) - .46) * 26;
+  h += (fbm(x * .06, z * .06, 2) - .5) * 1.6;
+  h += 4.5 * Math.exp(-(d * d) / (2 * 26 * 26));
+  const mx = x - PEAK.x, mz = z - PEAK.z;
+  h += 22 * Math.exp(-(mx * mx + mz * mz) / (2 * 20 * 20));
+  return lerp(-7, h, smooth(128, 84, d));
+}
+function slopeAt(x, z){ return Math.hypot(terrainH(x + 1, z) - terrainH(x - 1, z), terrainH(x, z + 1) - terrainH(x, z - 1)) / 2; }
+
+/* ---------- 渲染器与场景 ---------- */
+const coarse = matchMedia('(pointer: coarse)').matches;
+if (coarse) document.body.classList.add('touch');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const canvas = $('game');
+const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, coarse ? 1.5 : 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = T.PCFSoftShadowMap;
+const scene = new T.Scene();
+scene.fog = new T.Fog(0xbfe6ff, 70, 270);
+const camera = new T.PerspectiveCamera(72, 1, .1, 1400);
+camera.rotation.order = 'YXZ';
+scene.add(camera);
+
+const hemi = new T.HemisphereLight(0xffffff, 0x6b8f5a, .75);
+scene.add(hemi);
+const sunLight = new T.DirectionalLight(0xfff4dd, 1);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(coarse ? 1024 : 2048, coarse ? 1024 : 2048);
+const sc = sunLight.shadow.camera; sc.left = -48; sc.right = 48; sc.top = 48; sc.bottom = -48; sc.near = 1; sc.far = 260;
+sunLight.shadow.bias = -0.0006;
+scene.add(sunLight, sunLight.target);
+
+/* 天空 */
+const skyU = { top: { value: new T.Color() }, bottom: { value: new T.Color() }, sunDir: { value: new T.Vector3(0, 1, 0) }, sunCol: { value: new T.Color() }, glow: { value: 1 } };
+const sky = new T.Mesh(new T.SphereGeometry(1000, 24, 16), new T.ShaderMaterial({
+  uniforms: skyU, side: T.BackSide, depthWrite: false, fog: false,
+  vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: 'uniform vec3 top; uniform vec3 bottom; uniform vec3 sunDir; uniform vec3 sunCol; uniform float glow; varying vec3 vDir;' +
+    'void main(){ vec3 d = normalize(vDir); float h = max(d.y, 0.0); vec3 c = mix(bottom, top, pow(h, 0.55));' +
+    'float s = max(dot(d, sunDir), 0.0); c += sunCol * (pow(s, 350.0) * 1.6 + pow(s, 24.0) * 0.28 + pow(s, 4.0) * 0.10) * glow; gl_FragColor = vec4(c, 1.0); }'
+}));
+scene.add(sky);
+const starGeo = new T.BufferGeometry();
+{ const p = []; for (let i = 0; i < 700; i++){ const u = rnd() * 2 - 1, a = rnd() * Math.PI * 2, r = Math.sqrt(1 - u * u); if (u < -.05) { i--; continue; } p.push(r * Math.cos(a) * 900, u * 900, r * Math.sin(a) * 900); } starGeo.setAttribute('position', new T.Float32BufferAttribute(p, 3)); }
+const nightStars = new T.Points(starGeo, new T.PointsMaterial({ color: 0xffffff, size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false }));
+scene.add(nightStars);
+
+/* 地形网格 */
+{
+  const SIZE = 330, SEG = 190;
+  let g = new T.PlaneGeometry(SIZE, SIZE, SEG, SEG); g.rotateX(-Math.PI / 2);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setY(i, terrainH(p.getX(i), p.getZ(i)));
+  g = g.toNonIndexed(); g.computeVertexNormals();
+  const pos = g.attributes.position, nor = g.attributes.normal, col = new Float32Array(pos.count * 3);
+  const C = { sandW: new T.Color('#c9b98a'), sand: new T.Color('#f0e0a8'), g1: new T.Color('#9bd66b'), g2: new T.Color('#66bb5c'), g3: new T.Color('#3f9457'),
+    rock: new T.Color('#8f93a3'), rock2: new T.Color('#a39a96'), snow: new T.Color('#f6faff') };
+  const c = new T.Color();
+  for (let i = 0; i < pos.count; i += 3){
+    const h = (pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3, ny = nor.getY(i);
+    const cx = (pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3, cz = (pos.getZ(i) + pos.getZ(i + 1) + pos.getZ(i + 2)) / 3;
+    const j = hash2(Math.round(cx * 7), Math.round(cz * 7));
+    if (h < -.3) c.copy(C.sandW); else if (h < .9) c.copy(C.sand);
+    else if (h > 17.5 + j * 2) c.copy(C.snow);
+    else if (ny < .78 || h > 13 + j * 2) c.copy(j > .5 ? C.rock : C.rock2);
+    else { const t = clamp((h - 1) / 9 + (fbm(cx * .05 + 3, cz * .05, 2) - .5) * .9, 0, 1); if (t < .5) c.copy(C.g1).lerp(C.g2, t * 2); else c.copy(C.g2).lerp(C.g3, t * 2 - 2); }
+    const k = .93 + j * .12; c.multiplyScalar(k);
+    for (let v = 0; v < 3; v++){ col[(i + v) * 3] = c.r; col[(i + v) * 3 + 1] = c.g; col[(i + v) * 3 + 2] = c.b; }
+  }
+  g.setAttribute('color', new T.BufferAttribute(col, 3));
+  const m = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true }));
+  m.receiveShadow = true; scene.add(m);
+}
+const water = new T.Mesh(new T.PlaneGeometry(2400, 2400), new T.MeshPhongMaterial({ color: 0x3fb8d8, transparent: true, opacity: .74, shininess: 90, specular: 0xffffff }));
+water.rotation.x = -Math.PI / 2; water.position.y = WATER; scene.add(water);
+
+/* ---------- 世界物件 ---------- */
+const colliders = [];   // {x,z,r,top}
+const platforms = [];   // {x,z,r,top}
+const bouncers = [];    // {x,z,r,top,mesh,sq}
+const starSpots = [];   // {x,y,z}
+const trunkI = [], coneI = [], blobI = [], rockI = [], flowerI = [], grassI = [];
+const PINE = ['#2f7d55', '#3a8f5c', '#2a6e58'].map(c => new T.Color(c));
+const LEAF = ['#7cc653', '#5fb04c', '#a5d85a', '#f2b544'].map(c => new T.Color(c));
+const BLOSSOM = ['#ffb3cf', '#ff9ec2', '#ffd0e0'].map(c => new T.Color(c));
+const TRUNK = new T.Color('#7a5236'), pick = a => a[Math.floor(rnd() * a.length)];
+
+function addTree(x, y, z, kind, s){
+  const th = (kind === 0 ? 1.1 : 1.8) * s;
+  trunkI.push([x, y, z, s, th, s, 0, TRUNK]);
+  if (kind === 0){ const c = pick(PINE);
+    coneI.push([x, y + th * .7, z, 1.55 * s, 2.5 * s, 1.55 * s, rnd() * 6, c]);
+    coneI.push([x, y + th * .7 + 1.5 * s, z, 1.2 * s, 2.1 * s, 1.2 * s, rnd() * 6, c]);
+    coneI.push([x, y + th * .7 + 2.9 * s, z, .8 * s, 1.7 * s, .8 * s, rnd() * 6, c]);
+  } else { const c = pick(kind === 1 ? LEAF : BLOSSOM);
+    blobI.push([x, y + th + .9 * s, z, 1.5 * s, 1.3 * s, 1.5 * s, rnd() * 6, c]);
+    blobI.push([x + rr(-.7, .7) * s, y + th + 1.7 * s, z + rr(-.7, .7) * s, 1.05 * s, .95 * s, 1.05 * s, rnd() * 6, c]);
+    blobI.push([x + rr(-.9, .9) * s, y + th + .7 * s, z + rr(-.9, .9) * s, .9 * s, .8 * s, .9 * s, rnd() * 6, c]);
+  }
+  colliders.push({ x, z, r: .42 * s, top: y + th + 1 });
+}
+function addPlatform(x, z, r, top, big){
+  platforms.push({ x, z, r, top });
+  const g = new T.Group();
+  const a = new T.Mesh(flat(new T.CylinderGeometry(r, r * .86, .6, big ? 11 : 8)), new T.MeshLambertMaterial({ color: big ? 0x74c35e : 0x8fd06a }));
+  a.position.y = -.3; a.castShadow = a.receiveShadow = true;
+  const b = new T.Mesh(flat(new T.ConeGeometry(r * .86, r * 1.25, big ? 11 : 8)), new T.MeshLambertMaterial({ color: 0x8a6a52 }));
+  b.rotation.x = Math.PI; b.position.y = -.6 - r * .625; b.castShadow = true;
+  g.add(a, b); g.position.set(x, top, z); g.rotation.y = rnd() * 6; scene.add(g);
+}
+const capGeo = flat(new T.SphereGeometry(1, 9, 5, 0, Math.PI * 2, 0, Math.PI / 2));
+const stemGeo = flat(new T.CylinderGeometry(.34, .46, 1, 7));
+const dotGeo = new T.SphereGeometry(.16, 6, 5);
+function addBouncer(x, z){
+  const y = terrainH(x, z), g = new T.Group();
+  const stem = new T.Mesh(stemGeo, new T.MeshLambertMaterial({ color: 0xfff3e0 })); stem.position.y = .5;
+  const cap = new T.Mesh(capGeo, new T.MeshLambertMaterial({ color: 0xe8453c })); cap.scale.set(1.35, .75, 1.35); cap.position.y = .9;
+  stem.castShadow = cap.castShadow = true; g.add(stem, cap);
+  const dm = new T.MeshLambertMaterial({ color: 0xffffff });
+  for (let i = 0; i < 6; i++){ const a = i / 6 * Math.PI * 2 + .4, d = new T.Mesh(dotGeo, dm); d.position.set(Math.cos(a) * .85, 1.32, Math.sin(a) * .85); g.add(d); }
+  const d = new T.Mesh(dotGeo, dm); d.position.set(0, 1.62, 0); g.add(d);
+  g.position.set(x, y, z); scene.add(g);
+  bouncers.push({ x, z, r: 1.5, top: y + 1.6, mesh: g, sq: 0 });
+}
+
+/* 出生点：靠近中心的一块平地 */
+let spawn = { x: 0, z: 0 };
+outer: for (let r = 0; r < 40; r += 2) for (let a = 0; a < 6.28; a += .4){ const x = Math.cos(a) * r, z = Math.sin(a) * r; if (terrainH(x, z) > 1.6 && slopeAt(x, z) < .25){ spawn = { x, z }; break outer; } }
+
+/* 旋转阶梯 + 大浮空岛 */
+{
+  const cx = spawn.x - 26, cz = spawn.z + 16, R = 12.5; let base = 0;
+  for (let a = 0; a < 6.28; a += .3) base = Math.max(base, terrainH(cx + Math.cos(a) * R, cz + Math.sin(a) * R));
+  base = Math.max(base, terrainH(cx, cz), 1) + 1.1;
+  const a0 = Math.atan2(spawn.z - cz, spawn.x - cx), N = 9;
+  for (let i = 0; i < N; i++){ const a = a0 + i * .56; addPlatform(cx + Math.cos(a) * R, cz + Math.sin(a) * R, 2.3, base + i * 1.35, false); }
+  const top = base + N * 1.35 + .2;
+  addPlatform(cx, cz, 7.5, top, true);
+  addTree(cx - 2.5, top, cz - 1.5, 2, 1.25);
+  starSpots.push({ x: cx + 2.5, y: top + 1.3, z: cz + 2 });
+  var stairC = { x: cx, z: cz };
+}
+/* 蘑菇弹上去的浮空岛 */
+{
+  let made = 0, tries = 0;
+  while (made < 3 && tries++ < 4000){
+    const x = rr(-95, 95), z = rr(-95, 95), h = terrainH(x, z);
+    if (h < 1.5 || h > 7 || slopeAt(x, z) > .3) continue;
+    if (Math.hypot(x - spawn.x, z - spawn.z) < 30 || Math.hypot(x - stairC.x, z - stairC.z) < 30) continue;
+    if (platforms.some(p => p.r > 4 && Math.hypot(x - p.x, z - p.z) < 45)) continue;
+    const a = rnd() * 6.28, ix = x + Math.cos(a) * 7.4, iz = z + Math.sin(a) * 7.4;
+    const top = Math.max(h, terrainH(ix, iz)) + 7;
+    addBouncer(x, z); addPlatform(ix, iz, 5.2, top, true);
+    addTree(ix + Math.cos(a) * 2.2, top, iz + Math.sin(a) * 2.2, made % 2 ? 0 : 2, 1);
+    starSpots.push({ x: ix - Math.cos(a) * 1.2, y: top + 1.3, z: iz - Math.sin(a) * 1.2 });
+    made++;
+  }
+}
+/* 山顶的星星 + 沿途几朵蘑菇 */
+starSpots.push({ x: PEAK.x, y: terrainH(PEAK.x, PEAK.z) + 1.4, z: PEAK.z });
+function clearOf(x, z, d){ return !platforms.some(p => Math.hypot(x - p.x, z - p.z) < p.r + d) && !bouncers.some(b => Math.hypot(x - b.x, z - b.z) < d + 1.5) && Math.hypot(x - spawn.x, z - spawn.z) > d + 3; }
+{ let made = 0, tries = 0; while (made < 6 && tries++ < 3000){ const x = rr(-100, 100), z = rr(-100, 100), h = terrainH(x, z); if (h > 1.5 && h < 12 && slopeAt(x, z) < .35 && clearOf(x, z, 12)){ addBouncer(x, z); made++; } } }
+/* 散落的星星 */
+{ let tries = 0; while (starSpots.length < 15 && tries++ < 6000){
+    const x = rr(-112, 112), z = rr(-112, 112), h = terrainH(x, z);
+    if (h < 1.1 || h > 15) continue;
+    if (Math.hypot(x - spawn.x, z - spawn.z) < 22) continue;
+    if (starSpots.some(s => Math.hypot(x - s.x, z - s.z) < 34)) continue;
+    if (!clearOf(x, z, 3)) continue;
+    starSpots.push({ x, y: h + 1.4, z });
+} }
+const TOTAL = starSpots.length;
+
+/* 树、石头、花草 */
+{ let tries = 0, made = 0; while (made < 300 && tries++ < 9000){
+    const x = rr(-122, 122), z = rr(-122, 122), h = terrainH(x, z);
+    if (h < 1.3 || h > 13.5 || slopeAt(x, z) > .55) continue;
+    const dens = fbm(x * .03 + 50, z * .03 + 9, 2); if (rnd() > smooth(.38, .6, dens) + .08) continue;
+    if (!clearOf(x, z, 3) || starSpots.some(s => Math.hypot(x - s.x, z - s.z) < 2.5)) continue;
+    if (colliders.some(c => Math.hypot(x - c.x, z - c.z) < 2.6)) continue;
+    const t = rnd(), kind = h > 8 ? 0 : (t < .45 ? 0 : t < .82 ? 1 : 2);
+    addTree(x, h - .1, z, kind, rr(.8, 1.5)); made++;
+} }
+{ let tries = 0, made = 0; while (made < 110 && tries++ < 3000){
+    const x = rr(-125, 125), z = rr(-125, 125), h = terrainH(x, z);
+    if (h < -.8 || !clearOf(x, z, 2)) continue;
+    const s = rr(.35, 1.5) * (h > 10 ? 1.3 : 1);
+    rockI.push([x, h + s * .2, z, s * rr(.8, 1.3), s * rr(.6, 1), s * rr(.8, 1.3), rnd() * 6, new T.Color().setHSL(rr(.58, .7), .08, rr(.5, .68))]);
+    if (s > .8) colliders.push({ x, z, r: s * .85, top: h + s * .8 }); made++;
+} }
+{ const FC = ['#ff7eb6', '#ffd84d', '#ffffff', '#b693ff', '#ff9a5c'].map(c => new T.Color(c));
+  let tries = 0; while (flowerI.length < 900 && tries++ < 9000){
+    const x = rr(-120, 120), z = rr(-120, 120), h = terrainH(x, z);
+    if (h < 1.1 || h > 11 || slopeAt(x, z) > .5) continue;
+    if (fbm(x * .07 + 20, z * .07, 2) < .52) continue;
+    flowerI.push([x, h + .22, z, 1, 1, 1, rnd() * 6, pick(FC)]);
+  }
+  const GC = ['#58b24f', '#7ccf5a', '#4aa356'].map(c => new T.Color(c));
+  tries = 0; while (grassI.length < 2200 && tries++ < 12000){
+    const x = rr(-120, 120), z = rr(-120, 120), h = terrainH(x, z);
+    if (h < 1.1 || h > 12 || slopeAt(x, z) > .5) continue;
+    const s = rr(.7, 1.5); grassI.push([x, h - .02, z, s, s, s, rnd() * 6, pick(GC)]);
+  }
+}
+const dummy = new T.Object3D();
+function instanced(geo, list, shadow){
+  const m = new T.InstancedMesh(geo, new T.MeshLambertMaterial({ color: 0xffffff }), list.length);
+  list.forEach((d, i) => { dummy.position.set(d[0], d[1], d[2]); dummy.scale.set(d[3], d[4], d[5]); dummy.rotation.set(0, d[6], 0); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix); m.setColorAt(i, d[7]); });
+  m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  m.castShadow = !!shadow; m.receiveShadow = !!shadow; m.frustumCulled = false; scene.add(m); return m;
+}
+instanced(flat(new T.CylinderGeometry(.17, .27, 1, 6).translate(0, .5, 0)), trunkI, true);
+instanced(flat(new T.ConeGeometry(1, 1, 7).translate(0, .5, 0)), coneI, true);
+instanced(new T.IcosahedronGeometry(1, 0), blobI, true);
+instanced(new T.DodecahedronGeometry(1, 0), rockI, true);
+instanced(new T.OctahedronGeometry(.13, 0), flowerI, false);
+instanced(flat(new T.ConeGeometry(.09, .55, 4).translate(0, .27, 0)), grassI, false);
+
+/* 云 */
+const clouds = [], cloudMat = new T.MeshLambertMaterial({ color: 0xffffff, fog: false });
+{ const g = new T.IcosahedronGeometry(1, 1);
+  for (let i = 0; i < 16; i++){ const grp = new T.Group(), n = 3 + Math.floor(rnd() * 4);
+    for (let k = 0; k < n; k++){ const m = new T.Mesh(g, cloudMat), s = rr(5, 10); m.scale.set(s * 1.5, s * .6, s); m.position.set((k - n / 2) * 7 + rr(-2, 2), rr(-1.5, 1.5), rr(-4, 4)); grp.add(m); }
+    grp.position.set(rr(-300, 300), rr(55, 95), rr(-300, 300)); grp.userData.v = rr(1, 2.6); scene.add(grp); clouds.push(grp); } }
+
+/* 空气里的小光点 */
+const MOTES = 160, moteGeo = new T.BufferGeometry(), motePos = new Float32Array(MOTES * 3), moteSeed = [];
+for (let i = 0; i < MOTES; i++){ motePos[i * 3] = rr(-18, 18); motePos[i * 3 + 1] = rr(0, 9); motePos[i * 3 + 2] = rr(-18, 18); moteSeed.push(rnd() * 6.28); }
+moteGeo.setAttribute('position', new T.BufferAttribute(motePos, 3));
+function glowTex(){ const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.35, 'rgba(255,255,255,.45)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c); }
+const GLOW = glowTex();
+const moteMat = new T.PointsMaterial({ map: GLOW, size: .28, transparent: true, opacity: .7, depthWrite: false, color: 0xfff6c8, blending: T.AdditiveBlending });
+const motes = new T.Points(moteGeo, moteMat); motes.frustumCulled = false; scene.add(motes);
+
+/* ---------- 小 Clawd ---------- */
+function makeClawd(color){
+  const g = new T.Group(), mat = new T.MeshLambertMaterial({ color: color || 0xd97757 }), dark = new T.MeshLambertMaterial({ color: 0x2b2140 });
+  const box = (w, h, d, m) => { const b = new T.Mesh(new T.BoxGeometry(w, h, d), m || mat); b.castShadow = true; return b; };
+  const body = box(1.3, .8, .85); body.position.y = .72; g.add(body);
+  for (const sx of [-1, 1]){ const e = box(.11, .27, .06, dark); e.position.set(sx * .3, .8, -.43); e.castShadow = false; g.add(e); }
+  const arms = []; for (const sx of [-1, 1]){ const a = box(.24, .24, .3); a.position.set(sx * .76, .64, 0); g.add(a); arms.push(a); }
+  const legs = []; for (const x of [-.5, -.2, .2, .5]){ const p = new T.Group(); p.position.set(x, .34, 0); const l = box(.15, .34, .17); l.position.y = -.17; p.add(l); g.add(p); legs.push(p); }
+  return { group: g, body, legs, arms };
+}
+const me = makeClawd(); scene.add(me.group);
+/* 第一人称能看到的两只小钳子 */
+const hands = new T.Group(); camera.add(hands);
+{ const m = new T.MeshLambertMaterial({ color: 0xd97757 }); for (const sx of [-1, 1]){ const h = new T.Mesh(new T.BoxGeometry(.11, .11, .22), m); h.position.set(sx * .36, -.31, -.62); h.rotation.y = sx * -.1; hands.add(h); } }
+
+/* 小伙伴 */
+function bubble(text){
+  const c = document.createElement('canvas'); c.width = 512; c.height = 128; const x = c.getContext('2d');
+  x.fillStyle = 'rgba(255,248,236,.96)'; const r = 44; x.beginPath(); x.moveTo(r, 8); x.arcTo(504, 8, 504, 120, r); x.arcTo(504, 120, 8, 120, r); x.arcTo(8, 120, 8, 8, r); x.arcTo(8, 8, 504, 8, r); x.fill();
+  x.fillStyle = '#2b2140'; x.font = '44px "ZCOOL KuaiLe","PingFang SC","Microsoft YaHei",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, 256, 66);
+  const s = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(c), transparent: true, depthWrite: false, opacity: 0 })); s.scale.set(3.4, .85, 1); return s;
+}
+const buddies = [];
+const LINES = ['嗨，你也是 Clawd 呀', '山顶上有一颗星星哦', '踩红蘑菇能弹好高', '晚上的星空很好看', '跟着光柱走就对啦', '有的星星藏在浮空岛上'];
+const TINTS = [0xe08a5f, 0xc96a4e, 0xe9a070, 0xd97757, 0xbf6f8f, 0xd9a157];
+function makeBuddies(){
+  let tries = 0; while (buddies.length < 6 && tries++ < 2000){
+    const x = rr(-90, 90), z = rr(-90, 90), h = terrainH(x, z);
+    if (h < 1.3 || h > 9 || slopeAt(x, z) > .35) continue;
+    if (buddies.some(b => Math.hypot(x - b.hx, z - b.hz) < 30)) continue;
+    const i = buddies.length, c = makeClawd(TINTS[i]); c.group.scale.setScalar(.6); scene.add(c.group);
+    const sp = bubble(LINES[i]); scene.add(sp);
+    buddies.push({ c, sp, hx: x, hz: z, x, z, tx: x, tz: z, wait: rr(0, 3), yaw: rnd() * 6, hop: 0, ph: rnd() * 6 });
+  }
+  /* 出生点旁边一定有一位 */
+  if (buddies.length){ const b = buddies[0]; b.hx = b.x = b.tx = spawn.x + 4; b.hz = b.z = b.tz = spawn.z - 5; }
+}
+
+/* ---------- 星星 ---------- */
+const stars = [];
+{ const geo = new T.OctahedronGeometry(.5, 0), beamGeo = new T.CylinderGeometry(.16, .16, 60, 6, 1, true).translate(0, 30, 0);
+  starSpots.forEach((s, i) => {
+    const g = new T.Group(); g.position.set(s.x, s.y, s.z);
+    const m = new T.Mesh(geo, new T.MeshBasicMaterial({ color: 0xffdf5a })); m.scale.set(1, 1.45, 1);
+    const halo = new T.Sprite(new T.SpriteMaterial({ map: GLOW, color: 0xffe27a, transparent: true, opacity: .85, depthWrite: false, blending: T.AdditiveBlending })); halo.scale.set(3.4, 3.4, 1);
+    const beam = new T.Mesh(beamGeo, new T.MeshBasicMaterial({ color: 0xfff0a0, transparent: true, opacity: .2, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, fog: false }));
+    g.add(m, halo, beam); scene.add(g);
+    stars.push({ i, g, m, x: s.x, y: s.y, z: s.z, got: false, ph: i * 1.7 });
+  }); }
+const bursts = [], burstGeo = new T.OctahedronGeometry(.14, 0);
+function burst(x, y, z, n){ for (let i = 0; i < n; i++){ const m = new T.Mesh(burstGeo, new T.MeshBasicMaterial({ color: i % 2 ? 0xffe27a : 0xffffff, transparent: true })); m.position.set(x, y, z);
+  const a = Math.random() * 6.28, u = Math.random() * 2 - 1, r = Math.sqrt(1 - u * u), sp = 4 + Math.random() * 5; scene.add(m); bursts.push({ m, vx: r * Math.cos(a) * sp, vy: u * sp + 4, vz: r * Math.sin(a) * sp, life: .9 }); } }
+
+/* ---------- 声音 ---------- */
+let ac = null, muted = false;
+function initAudio(){ try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) { ac = null; } }
+function beep(f1, f2, dur, type, vol, delay){
+  if (!ac || muted) return; try { const t = ac.currentTime + (delay || 0), o = ac.createOscillator(), g = ac.createGain(); o.type = type || 'sine';
+    o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f2, t + dur); g.gain.setValueAtTime(vol || .12, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+    o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + dur + .02); } catch (e) {}
+}
+const sfx = { jump: () => beep(300, 620, .16, 'square', .05), jump2: () => beep(480, 900, .16, 'square', .05), land: () => beep(140, 70, .1, 'sine', .12),
+  boing: () => { beep(160, 720, .34, 'triangle', .16); }, star: () => { [660, 880, 1175, 1568].forEach((f, i) => beep(f, f * 1.01, .22, 'triangle', .13, i * .07)); },
+  win: () => { [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => beep(f, f, .4, 'triangle', .14, i * .13)); } };
+
+/* ---------- 玩家 ---------- */
+const P = { x: spawn.x, y: terrainH(spawn.x, spawn.z), z: spawn.z, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: -.05, ground: true, jumps: 0, coyote: 0, swim: false, walk: 0, landT: 0 };
+{ /* 起步时面向旋转阶梯 */ P.yaw = Math.atan2(-(stairC.x - P.x), -(stairC.z - P.z)) + .5; }
+const EYE = .95, G = 26, HEIGHT = 1.15;
+let third = false, started = false, collected = 0, dayT = .11, won = false;
+const input = { mx: 0, mz: 0, run: false, jump: false };
+const keys = {};
+
+function groundAt(x, z, feet){
+  let g = terrainH(x, z), swim = false;
+  if (g < WATER - .6){ g = WATER - .6; swim = true; }
+  for (const p of platforms){ const dx = x - p.x, dz = z - p.z; if (dx * dx + dz * dz < p.r * p.r && feet >= p.top - .55 && p.top > g){ g = p.top; swim = false; } }
+  return { g, swim };
+}
+function doJump(){
+  if (P.ground || P.coyote > 0){ P.vy = P.swim ? 7 : 9.6; P.ground = false; P.coyote = 0; P.jumps = 1; sfx.jump(); }
+  else if (P.jumps < 2){ P.vy = 9.2; P.jumps = 2; sfx.jump2(); burst(P.x, P.y + .2, P.z, 5); }
+}
+function updatePlayer(dt){
+  /* 键盘 + 摇杆 */
+  let mx = input.mx, mz = input.mz;
+  if (keys.KeyW || keys.ArrowUp) mz += 1; if (keys.KeyS || keys.ArrowDown) mz -= 1;
+  if (keys.KeyD || keys.ArrowRight) mx += 1; if (keys.KeyA || keys.ArrowLeft) mx -= 1;
+  let mag = Math.hypot(mx, mz); if (mag > 1){ mx /= mag; mz /= mag; mag = 1; }
+  const run = keys.ShiftLeft || keys.ShiftRight || (input.mag || 0) > .92;
+  const speed = (run ? 10 : 6.2) * (P.swim ? .55 : 1);
+  const s = Math.sin(P.yaw), c = Math.cos(P.yaw);
+  const tx = (-s * mz + c * mx) * speed, tz = (-c * mz - s * mx) * speed;
+  const k = Math.min(1, dt * (P.ground ? 12 : 3.5));
+  P.vx += (tx - P.vx) * k; P.vz += (tz - P.vz) * k;
+  if (input.jump){ input.jump = false; doJump(); }
+
+  const feet0 = P.y;
+  P.x += P.vx * dt; P.z += P.vz * dt;
+  /* 树和石头 */
+  for (const o of colliders){ if (P.y > o.top) continue; const dx = P.x - o.x, dz = P.z - o.z, rr2 = o.r + .5, d2 = dx * dx + dz * dz; if (d2 < rr2 * rr2 && d2 > 1e-6){ const d = Math.sqrt(d2), push = (rr2 - d) / d; P.x += dx * push; P.z += dz * push; } }
+  /* 浮空岛的侧面和底面 */
+  for (const p of platforms){ const dx = P.x - p.x, dz = P.z - p.z, d = Math.hypot(dx, dz);
+    if (d < p.r + .4 && P.y < p.top - .55 && P.y + HEIGHT > p.top - .6){
+      if (d > p.r - .5 && d > 1e-3){ const push = (p.r + .4 - d) / d; P.x += dx * push; P.z += dz * push; }
+      else if (P.vy > 0){ P.vy = 0; }
+    } }
+  const dc = Math.hypot(P.x, P.z); if (dc > BOUND){ P.x *= BOUND / dc; P.z *= BOUND / dc; }
+
+  P.vy -= G * dt; if (P.vy < -40) P.vy = -40;
+  P.y += P.vy * dt;
+  /* 蘑菇 */
+  for (const b of bouncers){ const dx = P.x - b.x, dz = P.z - b.z; if (dx * dx + dz * dz < b.r * b.r && P.vy <= 0 && P.y <= b.top && feet0 >= b.top - .9){ P.y = b.top; P.vy = 21.5; P.ground = false; P.jumps = 1; P.coyote = 0; b.sq = 1; sfx.boing(); } }
+  const gr = groundAt(P.x, P.z, Math.max(feet0, P.y));
+  if (P.y <= gr.g){ if (!P.ground && P.vy < -9){ P.landT = .22; if (!gr.swim) sfx.land(); } P.y = gr.g; P.vy = 0; P.ground = true; P.jumps = 0; P.coyote = .12; }
+  else { if (P.ground && P.y - gr.g < .35 && P.vy <= 0){ P.y = gr.g; P.vy = 0; } else { P.ground = false; P.coyote -= dt; } }
+  P.swim = gr.swim && P.ground;
+  const hs = Math.hypot(P.vx, P.vz);
+  if (P.ground && hs > .5) P.walk += dt * hs * 1.5;
+  P.landT = Math.max(0, P.landT - dt);
+
+  /* 模型 */
+  const g = me.group; g.position.set(P.x, P.y + (P.swim ? Math.sin(perfT * 3) * .08 - .15 : 0), P.z); g.rotation.y = P.yaw;
+  const sw = P.ground ? Math.sin(P.walk * 2.2) * Math.min(1, hs / 4) : .5;
+  me.legs.forEach((l, i) => { l.rotation.x = (i % 2 ? -1 : 1) * sw * .8; });
+  me.arms[0].position.y = .64 + (P.ground ? Math.sin(P.walk * 2.2) * .05 : .14); me.arms[1].position.y = .64 + (P.ground ? -Math.sin(P.walk * 2.2) * .05 : .14);
+  const squash = 1 - P.landT * 1.2 + (P.ground ? 0 : clamp(P.vy * .012, -.12, .15));
+  g.scale.set(1 + (1 - squash) * .6, squash, 1 + (1 - squash) * .6);
+}
+const camPos = new T.Vector3();
+function updateCamera(dt){
+  const sy = Math.sin(P.yaw), cy = Math.cos(P.yaw), cp = Math.cos(P.pitch), sp = Math.sin(P.pitch);
+  const hs = Math.hypot(P.vx, P.vz), bob = (reduceMotion || !P.ground) ? 0 : Math.sin(P.walk * 2.2) * .045 * Math.min(1, hs / 5);
+  const baseY = me.group.position.y;
+  if (!third){
+    camera.position.set(P.x - sy * .62, baseY + EYE + bob - P.landT * .5, P.z - cy * .62);
+    hands.visible = true; me.group.visible = true;
+    hands.position.y = (P.ground ? Math.abs(Math.sin(P.walk * 1.1)) * .03 * Math.min(1, hs / 5) : clamp(P.vy * .012, -.08, .12)) - P.landT * .2;
+    hands.children[0].position.z = -.62 + Math.sin(P.walk * 2.2) * .05 * Math.min(1, hs / 5); hands.children[1].position.z = -.62 - Math.sin(P.walk * 2.2) * .05 * Math.min(1, hs / 5);
+  } else {
+    hands.visible = false;
+    const dist = 6.5; let x = P.x + sy * cp * dist, z = P.z + cy * cp * dist, y = baseY + 1.5 - sp * dist;
+    const floor = Math.max(terrainH(x, z), WATER) + .5; if (y < floor) y = floor;
+    camPos.set(x, y, z); camera.position.lerp(camPos, Math.min(1, dt * 14));
+  }
+  camera.rotation.set(P.pitch, P.yaw, 0);
+}
+
+/* ---------- 昼夜 ---------- */
+const KEY = {
+  night: { top: new T.Color('#0a1033'), bot: new T.Color('#2a3a78'), sun: new T.Color('#a9c0ff'), hemiS: new T.Color('#5f73c9'), hemiG: new T.Color('#263a4a'), li: .38, hi: .62, water: new T.Color('#1d4f8f') },
+  hor:   { top: new T.Color('#4a55a8'), bot: new T.Color('#ffab78'), sun: new T.Color('#ff9e5e'), hemiS: new T.Color('#ffc9a8'), hemiG: new T.Color('#6f6a70'), li: .75, hi: .62, water: new T.Color('#4f8fc4') },
+  day:   { top: new T.Color('#2f86e6'), bot: new T.Color('#c4e9ff'), sun: new T.Color('#fff3da'), hemiS: new T.Color('#e8f5ff'), hemiG: new T.Color('#7f9f6a'), li: 1.0, hi: .78, water: new T.Color('#3fb8d8') }
+};
+const sunV = new T.Vector3(), litV = new T.Vector3(), tmpC = new T.Color();
+function mix3(out, k, a, b, c){ out.setRGB(KEY.night[k].r * a + KEY.hor[k].r * b + KEY.day[k].r * c, KEY.night[k].g * a + KEY.hor[k].g * b + KEY.day[k].g * c, KEY.night[k].b * a + KEY.hor[k].b * b + KEY.day[k].b * c); return out; }
+let nightK = 0;
+function updateSky(dt){
+  dayT = (dayT + dt / 320) % 1; const a = dayT * Math.PI * 2;
+  sunV.set(Math.cos(a), Math.sin(a), .42).normalize();
+  const s = sunV.y, d = smooth(.02, .36, s), n = smooth(-.02, -.26, s), h = 1 - d - n; nightK = n;
+  mix3(skyU.top.value, 'top', n, h, d); mix3(skyU.bottom.value, 'bot', n, h, d); mix3(skyU.sunCol.value, 'sun', n, h, d);
+  scene.fog.color.copy(skyU.bottom.value);
+  litV.copy(sunV); if (s < 0) litV.multiplyScalar(-1);
+  const fade = smooth(0, .14, Math.abs(s));
+  skyU.sunDir.value.copy(litV); skyU.glow.value = fade * (s < 0 ? .55 : 1);
+  sunLight.color.copy(skyU.sunCol.value); sunLight.intensity = (KEY.night.li * n + KEY.hor.li * h + KEY.day.li * d) * (.2 + .8 * fade);
+  mix3(hemi.color, 'hemiS', n, h, d); mix3(hemi.groundColor, 'hemiG', n, h, d); hemi.intensity = KEY.night.hi * n + KEY.hor.hi * h + KEY.day.hi * d;
+  mix3(water.material.color, 'water', n, h, d);
+  sunLight.position.set(P.x + litV.x * 120, P.y + Math.max(litV.y, .18) * 120, P.z + litV.z * 120); sunLight.target.position.set(P.x, P.y, P.z);
+  nightStars.material.opacity = n; nightStars.position.copy(camera.position); nightStars.rotation.z = a * .3;
+  sky.position.copy(camera.position);
+  cloudMat.color.copy(tmpC.setRGB(1, 1, 1)).lerp(skyU.bottom.value, .25 + h * .35 + n * .55);
+  moteMat.color.setRGB(1, lerp(.96, 1, n), lerp(.78, .45, n)); moteMat.opacity = .45 + n * .5; moteMat.size = .24 + n * .16;
+}
+
+/* ---------- HUD ---------- */
+const elN = $('n'), elCount = $('count'), elArrow = $('arrow'), elDist = $('dist'), elToast = $('toast');
+let toastT = 0;
+function toast(t, sec){ elToast.textContent = t; elToast.classList.add('show'); toastT = sec || 2.6; }
+function setCount(){ elN.textContent = collected; elCount.querySelector('span').textContent = '/ ' + TOTAL; }
+function collect(st, silent){
+  st.got = true; st.g.visible = false; collected++; setCount();
+  if (silent) return;
+  burst(st.x, st.y, st.z, 16); sfx.star(); elCount.classList.add('pop'); setTimeout(() => elCount.classList.remove('pop'), 260);
+  if (collected >= TOTAL){ won = true; setTimeout(() => { sfx.win(); toast('全部找到啦！星星岛又亮起来了', 6); for (let i = 0; i < 8; i++) setTimeout(() => burst(P.x + (Math.random() - .5) * 10, P.y + 4 + Math.random() * 4, P.z + (Math.random() - .5) * 10, 18), i * 260); }, 500); }
+  else toast('找到第 ' + collected + ' 颗星星，还差 ' + (TOTAL - collected) + ' 颗');
+}
+function updateStars(dt, t){
+  let best = null, bd = 1e9;
+  for (const st of stars){ if (st.got) continue;
+    st.m.rotation.y = t * 1.6 + st.ph; st.m.position.y = Math.sin(t * 2 + st.ph) * .18;
+    const dx = st.x - P.x, dy = st.y - (P.y + .6), dz = st.z - P.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (started && d < 1.7){ collect(st); continue; }
+    if (d < bd){ bd = d; best = st; } }
+  if (best){ const dx = best.x - P.x, dz = best.z - P.z, s = Math.sin(P.yaw), c = Math.cos(P.yaw);
+    const ang = Math.atan2(dx * c - dz * s, -dx * s - dz * c);
+    elArrow.style.transform = 'rotate(' + ang.toFixed(3) + 'rad)';
+    const up = best.y - P.y; elDist.textContent = '最近的星星 ' + Math.round(bd) + ' 米' + (up > 4 ? ' · 在高处' : '');
+  } else { elArrow.style.transform = 'rotate(0rad)'; elDist.textContent = '星星都找齐了'; }
+  for (let i = bursts.length - 1; i >= 0; i--){ const b = bursts[i]; b.life -= dt; b.vy -= 12 * dt; b.m.position.x += b.vx * dt; b.m.position.y += b.vy * dt; b.m.position.z += b.vz * dt; b.m.rotation.x += dt * 6; b.m.material.opacity = Math.max(0, b.life / .9);
+    if (b.life <= 0){ scene.remove(b.m); b.m.material.dispose(); bursts.splice(i, 1); } }
+}
+function updateBuddies(dt, t){
+  for (const b of buddies){
+    const dp = Math.hypot(P.x - b.x, P.z - b.z), near = dp < 6;
+    if (near){ b.yaw = Math.atan2(-(P.x - b.x), -(P.z - b.z)); b.hop += dt * 7; }
+    else { b.hop = 0; b.wait -= dt;
+      const dx = b.tx - b.x, dz = b.tz - b.z, d = Math.hypot(dx, dz);
+      if (d > .3){ b.x += dx / d * 1.6 * dt; b.z += dz / d * 1.6 * dt; b.yaw = Math.atan2(-dx, -dz); b.ph += dt * 9; }
+      else if (b.wait < 0){ for (let k = 0; k < 6; k++){ const nx = b.hx + (Math.random() - .5) * 14, nz = b.hz + (Math.random() - .5) * 14; if (terrainH(nx, nz) > .8){ b.tx = nx; b.tz = nz; break; } } b.wait = 2 + Math.random() * 4; } }
+    const y = terrainH(b.x, b.z) + (near ? Math.abs(Math.sin(b.hop)) * .45 : 0);
+    b.c.group.position.set(b.x, y, b.z);
+    let dy = b.yaw - b.c.group.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); b.c.group.rotation.y += dy * Math.min(1, dt * 8);
+    b.c.legs.forEach((l, i) => { l.rotation.x = near ? 0 : (i % 2 ? -1 : 1) * Math.sin(b.ph) * .6; });
+    b.sp.position.set(b.x, y + 1.55, b.z); b.sp.material.opacity = lerp(b.sp.material.opacity, dp < 7.5 ? 1 : 0, Math.min(1, dt * 6)); b.sp.visible = b.sp.material.opacity > .02;
+  }
+  for (const m of bouncers){ if (m.sq > 0){ m.sq = Math.max(0, m.sq - dt * 2.2); const k = Math.sin(m.sq * Math.PI * 3) * m.sq * .35; m.mesh.scale.set(1 + k * .5, 1 - k, 1 + k * .5); } }
+}
+function updateAmbient(dt, t){
+  for (const c of clouds){ c.position.x += c.userData.v * dt; if (c.position.x > 330) c.position.x = -330; }
+  for (let i = 0; i < MOTES; i++){ const j = i * 3; motePos[j] += Math.sin(t * .6 + moteSeed[i]) * dt * .5; motePos[j + 1] += Math.cos(t * .8 + moteSeed[i] * 2) * dt * .35; motePos[j + 2] += Math.cos(t * .5 + moteSeed[i]) * dt * .5;
+    let dx = motePos[j] - P.x, dz = motePos[j + 2] - P.z; if (dx > 18) motePos[j] -= 36; else if (dx < -18) motePos[j] += 36; if (dz > 18) motePos[j + 2] -= 36; else if (dz < -18) motePos[j + 2] += 36;
+    const gy = Math.max(terrainH(motePos[j], motePos[j + 2]), WATER); if (motePos[j + 1] < gy + .3) motePos[j + 1] = gy + .3 + Math.random() * 6; if (motePos[j + 1] > gy + 12) motePos[j + 1] = gy + 1; }
+  moteGeo.attributes.position.needsUpdate = true;
+  water.position.y = WATER + Math.sin(t * .7) * .06;
+}
+
+/* ---------- 输入 ---------- */
+addEventListener('keydown', e => { if (e.repeat) { if (e.code === 'Space') e.preventDefault(); return; } keys[e.code] = true;
+  if (e.code === 'Space'){ e.preventDefault(); if (started) input.jump = true; }
+  if (e.code === 'KeyV' && started) toggleView();
+  if (e.code === 'Enter' && !started) start(); });
+addEventListener('keyup', e => { keys[e.code] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+const touchEl = $('touch'), stick = $('stick'), knob = $('knob'), jumpEl = $('jump');
+let joyId = null, joyX = 0, joyY = 0, lookId = null, lookX = 0, lookY = 0, mouseDrag = false;
+const JOY_R = 52;
+function look(dx, dy, k){ P.yaw -= dx * k; P.pitch = clamp(P.pitch - dy * k, -1.45, 1.45); }
+function resetStick(){ stick.style.left = ''; stick.style.top = ''; stick.style.bottom = ''; knob.style.transform = ''; input.mx = input.mz = input.mag = 0; }
+touchEl.addEventListener('pointerdown', e => {
+  if (!started) return;
+  if (e.pointerType === 'mouse'){ mouseDrag = true; lookX = e.clientX; lookY = e.clientY; try { const r = canvas.requestPointerLock && canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (err) {} return; }
+  document.body.classList.add('touch');
+  try { touchEl.setPointerCapture(e.pointerId); } catch (err) {}
+  if (joyId === null && e.clientX < innerWidth * .45){ joyId = e.pointerId; joyX = e.clientX; joyY = e.clientY;
+    stick.style.left = (joyX - 62) + 'px'; stick.style.top = (joyY - 62) + 'px'; stick.style.bottom = 'auto'; }
+  else if (lookId === null){ lookId = e.pointerId; lookX = e.clientX; lookY = e.clientY; }
+  e.preventDefault();
+});
+touchEl.addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse'){ if (document.pointerLockElement === canvas) return; if (mouseDrag){ look(e.clientX - lookX, e.clientY - lookY, .0045); lookX = e.clientX; lookY = e.clientY; } return; }
+  if (e.pointerId === joyId){ let dx = e.clientX - joyX, dy = e.clientY - joyY; const d = Math.hypot(dx, dy); if (d > JOY_R){ dx *= JOY_R / d; dy *= JOY_R / d; }
+    knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)'; const m = Math.min(1, d / JOY_R); input.mag = m; const dead = m < .12 ? 0 : 1; input.mx = dx / JOY_R * dead; input.mz = -dy / JOY_R * dead; }
+  else if (e.pointerId === lookId){ look(e.clientX - lookX, e.clientY - lookY, .0058); lookX = e.clientX; lookY = e.clientY; }
+});
+function pUp(e){ if (e.pointerType === 'mouse'){ mouseDrag = false; return; } if (e.pointerId === joyId){ joyId = null; resetStick(); } else if (e.pointerId === lookId) lookId = null; }
+touchEl.addEventListener('pointerup', pUp); touchEl.addEventListener('pointercancel', pUp);
+document.addEventListener('mousemove', e => { if (document.pointerLockElement === canvas) look(e.movementX || 0, e.movementY || 0, .0023); });
+jumpEl.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (started) input.jump = true; jumpEl.classList.add('down'); });
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) jumpEl.addEventListener(ev, () => jumpEl.classList.remove('down'));
+addEventListener('contextmenu', e => e.preventDefault());
+
+function toggleView(){ third = !third; $('viewBtn').textContent = third ? '第一人称' : '看看自己'; if (third) camera.position.set(P.x, P.y + 2, P.z); }
+$('viewBtn').addEventListener('click', e => { toggleView(); e.currentTarget.blur(); });
+$('muteBtn').addEventListener('click', e => { muted = !muted; e.currentTarget.textContent = muted ? '声音 关' : '声音 开'; initAudio(); e.currentTarget.blur(); });
+function start(){
+  if (started) return; started = true; initAudio(); $('intro').style.display = 'none';
+  if (!coarse){ try { const r = canvas.requestPointerLock && canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (err) {} }
+  setTimeout(() => { $('hint').style.opacity = 0; }, 9000);
+  if (!won) toast('跟着光柱去找星星吧', 3);
+}
+$('go').addEventListener('click', start);
+
+/* ---------- 尺寸 ---------- */
+function resize(){ const w = innerWidth || 800, h = innerHeight || 600; renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w < h ? 82 : 72; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+
+/* ---------- 主循环 ---------- */
+let last = performance.now(), perfT = 0, introA = 0;
+function frame(now){
+  const dt = Math.min(.05, (now - last) / 1000); last = now; perfT += dt;
+  if (started) updatePlayer(dt); else { introA += dt * .12; me.group.position.set(P.x, P.y, P.z); me.group.rotation.y = P.yaw; }
+  if (started) updateCamera(dt);
+  else { /* 开场时镜头绕着小 Clawd 慢慢转 */ hands.visible = false; const a = P.yaw + Math.PI + introA; let cx = P.x + Math.sin(a) * 7, cz = P.z + Math.cos(a) * 7; const cyy = Math.max(terrainH(cx, cz), WATER) + 2.6; camera.position.set(cx, Math.max(cyy, P.y + 2.4), cz); camera.lookAt(P.x, P.y + .9, P.z); }
+  updateSky(dt); updateStars(dt, perfT); updateBuddies(dt, perfT); updateAmbient(dt, perfT);
+  if (toastT > 0){ toastT -= dt; if (toastT <= 0) elToast.classList.remove('show'); }
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+
+/* ---------- 开局 / 版本更新后恢复进度 ---------- */
+function boot(d){
+  makeBuddies(); setCount();
+  if (d && Array.isArray(d.c)){ d.c.forEach(i => { const st = stars[i]; if (st && !st.got) collect(st, true); }); if (collected >= TOTAL) won = true;
+    if (Array.isArray(d.p) && d.p.length >= 4 && d.p.every(Number.isFinite)){ P.x = d.p[0]; P.y = d.p[1]; P.z = d.p[2]; P.yaw = d.p[3]; }
+    if (Number.isFinite(d.t)) dayT = d.t; }
+  requestAnimationFrame(frame);
+}
+const hot = window.claude && window.claude.hot;
+try { if (hot && hot.snapshot) hot.snapshot(() => ({ c: stars.filter(s => s.got).map(s => s.i), p: [P.x, P.y, P.z, P.yaw], t: dayT })); } catch (e) {}
+if (hot && hot.ready) hot.ready(boot); else boot((hot && hot.data) || {});
+
+window.__game = { P, stars, platforms, bouncers, input, start, toggleView, get dayT(){ return dayT; }, set dayT(v){ dayT = v; } };
+})();
+</script>
+</body>
+</html>
